@@ -60,9 +60,11 @@ export async function render(root, session, initialSearch = '') {
     const dlg = h('dialog', { class: 'dlg dlg--wide' }), err = h('p', { class: 'msg msg--error', role: 'alert' });
     const row = (t, v) => h('div', { class: 'kv' }, h('b', {}, t), h('span', {}, v ?? '—'));
     const specs = Object.values(o.specs_snapshot || {}).map(s => `${s.label}: ${VAL[s.value] || s.value}`);
-    const photo = h('span', {}, o.upload_path ? 'جارٍ التحميل…' : '—');
-    if (o.upload_path) supabase.storage.from('customer-uploads').createSignedUrl(o.upload_path, 600).then(({ data }) => {
-      photo.replaceChildren(data?.signedUrl ? h('a', { href: data.signedUrl, target: '_blank', rel: 'noopener' }, 'عرض الصورة') : 'تعذّر التحميل'); });
+    const paths = (o.upload_paths && o.upload_paths.length) ? o.upload_paths : (o.upload_path ? [o.upload_path] : []);   // old orders have a single photo
+    const photo = h('span', {}, paths.length ? 'جارٍ التحميل…' : '—');
+    if (paths.length) supabase.storage.from('customer-uploads').createSignedUrls(paths, 600).then(({ data }) => {
+      if (!data) return void (photo.textContent = 'تعذّر التحميل');
+      photo.replaceChildren(...data.flatMap((x, i) => [i ? ' • ' : '', x.signedUrl ? h('a', { href: x.signedUrl, target: '_blank', rel: 'noopener' }, `صورة ${i + 1}`) : `صورة ${i + 1} (تعذّر التحميل)`])); });
 
     const st = h('select', {}, Object.entries(STATUS).map(([k, l]) => h('option', { value: k, selected: k === o.status }, l)));
     const lost = h('input', { type: 'text', value: o.lost_reason || '', maxlength: 300 }), lostRow = h('label', { class: 'row' }, h('span', {}, 'سبب الإلغاء / عدم التوفر *'), lost);
@@ -102,7 +104,7 @@ export async function render(root, session, initialSearch = '') {
       h('div', { class: 'kvgrid' }, row('التاريخ', fmt(o.created_at)), row('العميل', o.customer_name), row('الموبايل', h('a', { href: 'tel:' + o.phone, dir: 'ltr' }, o.phone)),
         row('رقم إضافي', o.phone2), row('السيارة', vehicleText(o)), row('رقم الشاسيه', o.vin),
         row('مصدر الزجاج', VAL[o.origin_preference] || o.origin_preference), row('الخدمة', o.service_method === 'branch' ? `فرع: ${o.branch_snapshot?.name ?? 'لم يُحدَّد'} ${o.branch_snapshot?.address ?? ''}` : (SERVICE[o.service_method] || 'غير محدد')),
-        row('العنوان', o.address), row('صورة العميل', photo)),
+        row('العنوان', o.address), row(paths.length > 1 ? `صور العميل (${paths.length})` : 'صورة العميل', photo)),
       h('div', { class: 'kv' }, h('b', {}, 'الزجاج المطلوب'), h('ul', { class: 'plain' }, !o.order_items.length ? [h('li', {}, 'لم يُحدَّد: العميل لا يعلم ويحتاج مساعدة')] : o.order_items.map(i => h('li', {}, (i.position_snapshot?.label_ar || '?') + (i.note ? ': ' + i.note : ''))))),
       h('div', { class: 'kv' }, h('b', {}, 'المواصفات'), h('span', {}, specs.length ? specs.join(' • ') : 'لم تُحدَّد')),
       o.customer_notes ? row('ملاحظات العميل', o.customer_notes) : null, h('hr'),
